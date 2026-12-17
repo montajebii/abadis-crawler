@@ -51,6 +51,7 @@ jobs:
               core.notice('report.dictionaries is undefined; skipping issue creation.');
               return;
             }
+            const title = '[auto] Upstream changed on abadis.ir';
             const body = [
               'Upstream changes detected on abadis.ir.',
               '',
@@ -60,10 +61,33 @@ jobs:
               'Action: update `config/dictionaries.json` and `config/source_mapping.json`,',
               'then this issue can be closed.',
             ].join('\n');
+            // Dedupe: keep a single open tracking issue. Without this every
+            // daily run opened another identical issue (45 by 2026-12-17).
+            const openIssues = await github.paginate(github.rest.issues.listForRepo, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              per_page: 100,
+            });
+            const existing = openIssues.find(
+              (i) => !i.pull_request && i.title === title
+            );
+            if (existing) {
+              // Refresh the body in place instead of commenting daily:
+              // viewers always see the latest report, no notification spam.
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existing.number,
+                body,
+              });
+              core.notice(`Upstream change already tracked in #${existing.number}; body refreshed instead of opening a duplicate.`);
+              return;
+            }
             await github.rest.issues.create({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              title: '[auto] Upstream changed on abadis.ir',
+              title,
               body,
               labels: ['upstream-change'],
             });
