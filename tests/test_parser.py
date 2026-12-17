@@ -50,3 +50,75 @@ def test_parse_returns_none_for_non_word_page():
     parser = WordParser(MAPPING)
     html = "<html><body><p>not a word page</p></body></html>"
     assert parser.parse(html) is None
+
+
+# ── MED-08: selector hardening ──────────────────────────────
+
+
+def _fixture_html() -> str:
+    return FIXTURE.read_text(encoding="utf-8")
+
+
+def test_parse_falls_back_when_boxmain_class_renamed():
+    parser = WordParser(MAPPING)
+    html = _fixture_html().replace("lun boxBd boxMain", "lun boxBd")
+    result = parser.parse(html)
+    assert result is not None
+    assert result.display_form == "رابعا"
+    assert {s.source_key for s in result.sections} >= {"dehkhoda", "moeen"}
+
+
+def test_parse_falls_back_when_boxwrd_wrapper_missing():
+    parser = WordParser(MAPPING)
+    html = _fixture_html().replace("<div id='boxWrd'>", "").replace(
+        "</h1>\n    <div class='boxLtr'>/rAbe~an/</div>\n  </div>",
+        "</h1>\n    <div class='boxLtr'>/rAbe~an/</div>",
+    )
+    assert "boxWrd" not in html
+    result = parser.parse(html)
+    assert result is not None
+    assert result.display_form == "رابعا"
+    assert result.pronunciation == "rAbe~an"
+
+
+def test_parse_accepts_data_t_attribute():
+    parser = WordParser(MAPPING)
+    html = _fixture_html().replace("t='فرهنگ معین'", "data-t='فرهنگ معین'")
+    result = parser.parse(html)
+    assert result is not None
+    by_key = {s.source_key: s for s in result.sections}
+    assert "moeen" in by_key
+    assert by_key["moeen"].source_title == "فرهنگ معین"
+
+
+def test_parse_falls_back_to_section_heading():
+    parser = WordParser(MAPPING)
+    html = _fixture_html().replace(" t='فرهنگ عمید'", "")
+    result = parser.parse(html)
+    assert result is not None
+    by_key = {s.source_key: s for s in result.sections}
+    assert "amid" in by_key
+
+
+def test_parse_warns_on_titled_section_without_content(caplog):
+    parser = WordParser(MAPPING)
+    extra = (
+        "<div class='lun' t='فرهنگ معین'>"
+        "<div class='boxHd'><h2>فرهنگ معین</h2></div>"
+        "</div>"
+    )
+    html = _fixture_html().replace("</main>", extra + "</main>")
+    with caplog.at_level("WARNING", logger="parser"):
+        result = parser.parse(html)
+    assert result is not None
+    assert "No extractable content for section 'فرهنگ معین'" in caplog.text
+
+
+def test_parse_english_mean_falls_back_to_box_text():
+    parser = WordParser(MAPPING)
+    html = _fixture_html().replace(
+        "<l w='fourthly'>fourthly</l>", "fourthly"
+    )
+    result = parser.parse(html)
+    assert result is not None
+    assert result.english_mean == "fourthly"
