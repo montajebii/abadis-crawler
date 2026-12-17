@@ -7,11 +7,14 @@ from __future__ import annotations
 import asyncio
 import os
 import platform
+import time
 from dataclasses import dataclass
+from datetime import timezone
+from email.utils import parsedate_to_datetime
 from typing import Optional
 
 from crawler.logger import setup_logger
-from crawler.throttle import AIMDController, BackoffExhausted
+from crawler.throttle import AIMDController, BackoffExhausted, jittered
 from crawler.useragent import UserAgentRotator
 
 
@@ -20,6 +23,30 @@ def is_termux() -> bool:
         platform.system() == "Linux"
         and os.path.isdir("/data/data/com.termux")
     )
+
+
+def parse_retry_after(value: str | None, now: float | None = None) -> float | None:
+    """Parse an HTTP Retry-After header (delta-seconds or HTTP-date).
+
+    Returns seconds to wait, or None when the header is absent or
+    unparseable. HTTP-dates in the past yield 0 (MED-11).
+    """
+    if not value or not value.strip():
+        return None
+    value = value.strip()
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        pass
+    try:
+        dt = parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        return None
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return max(0.0, dt.timestamp() - (now if now is not None else time.time()))
 
 
 @dataclass
@@ -154,13 +181,27 @@ class Fetcher:
             status = response.status if response else 0
 
             if status in (429, 503):
-                sleep_for = self.throttle.on_rate_limited()
-                self.log.warning(
-                    f"Rate limited ({status}) on {url}; sleeping {sleep_for}s"
+                retry_after = parse_retry_after(
+                    response.headers.get("retry-after") if response else None
                 )
-                await asyncio.sleep(sleep_for)
-                return FetchResult(url=url, status=status, html=None,
-                                   error=f"HTTP {status}")
+                sleep_for = self.throttle.on_rate_limited(retry_after)
+                self.log.warning(
+                    f"Rate limited ({status}) on {url}; sleeping "
+                    f"{sleep_for:.1f}s (jittered) before one retry"
+                )
+                await asyncio.sleep(jittered(sleep_for))
+                # One in-call retry after the backoff (MED-11).
+                response = await page.goto(
+                    url, wait_until="domcontentloaded", timeout=self.timeout_ms
+                )
+                status = response.status if response else 0
+                if status in (429, 503):
+                    # Register the second hit so the next call backs off
+                    # harder (may raise BackoffExhausted), but don't sleep
+                    # again here.
+                    self.throttle.on_rate_limited()
+                    return FetchResult(url=url, status=status, html=None,
+                                       error=f"HTTP {status} after retry")
 
             if status == 200 and wait_selector:
                 try:
