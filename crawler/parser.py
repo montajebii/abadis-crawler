@@ -9,6 +9,16 @@ from typing import Optional
 
 from bs4 import BeautifulSoup
 
+from crawler.logger import setup_logger
+
+log = setup_logger("parser")
+
+# Fallback chains for the page shell: a single renamed class must not make the
+# whole page unparseable (MED-08).
+_MAIN_SELECTORS = ("div.boxMain", "main", "div#boxWrd")
+_WORD_BOX_SELECTORS = ("div#boxWrd", "#boxWrd")
+_CONTENT_SELECTORS = ("article", "div.boxBd", "div.boxBdNop")
+
 # Arabic -> Persian character normalization
 _NORM_MAP = str.maketrans({
     "\u064A": "\u06CC",  # ي -> ی
@@ -61,6 +71,14 @@ class WordParser:
         key = normalize_canonical(title).replace(" ", "_")
         return f"custom_{key}"
 
+    @staticmethod
+    def _first_match(tag, selectors: tuple[str, ...]):
+        for selector in selectors:
+            el = tag.select_one(selector)
+            if el is not None:
+                return el
+        return None
+
     def parse(
         self,
         html: str,
@@ -68,13 +86,11 @@ class WordParser:
     ) -> Optional[ParsedWord]:
         soup = BeautifulSoup(html, "lxml")
 
-        box_main = soup.find("div", class_="boxMain")
+        box_main = self._first_match(soup, _MAIN_SELECTORS)
         if not box_main:
             return None
-        box_wrd = box_main.find("div", id="boxWrd")
-        if not box_wrd:
-            return None
-        h1 = box_wrd.find("h1")
+        box_wrd = self._first_match(box_main, _WORD_BOX_SELECTORS) or box_main
+        h1 = box_wrd.find("h1") or box_main.find("h1")
         if not h1:
             return None
         display_form = h1.get_text(strip=True)
@@ -83,24 +99,38 @@ class WordParser:
         canonical = normalize_canonical(display_form)
 
         pronunciation: Optional[str] = None
-        pron_el = box_wrd.find("div", class_="boxLtr")
+        pron_el = box_wrd.find("div", class_="boxLtr") or box_main.find(
+            "div", class_="boxLtr"
+        )
         if pron_el:
             txt = pron_el.get_text(strip=True).strip("/").strip()
             if txt:
                 pronunciation = txt
 
         english_mean: Optional[str] = None
-        eng_box = box_main.find("div", class_="boxEnMean")
+        eng_box = box_main.find("div", class_="boxEnMean") or soup.find(
+            "div", class_="boxEnMean"
+        )
         if eng_box:
+            # <l> is a non-standard tag; fall back to the box text if it is
+            # renamed (MED-08).
             l_el = eng_box.find("l")
-            if l_el:
-                txt = l_el.get_text(strip=True)
-                if txt:
-                    english_mean = txt
+            txt = (l_el or eng_box).get_text(strip=True)
+            if txt:
+                english_mean = txt
 
         sections: list[ParsedSection] = []
-        for lun in soup.find_all("div", class_="lun"):
-            title = lun.get("t")
+        luns = soup.find_all("div", class_="lun") or soup.find_all(
+            attrs={"t": True}
+        )
+        for lun in luns:
+            # `t` is a non-standard attribute; accept data-t and, as a last
+            # resort, the visible section heading (MED-08).
+            title = lun.get("t") or lun.get("data-t")
+            if not title:
+                heading = lun.select_one("div.boxHd h2, h2")
+                if heading:
+                    title = heading.get_text(strip=True)
             if not title:
                 continue
             source_key = self._map_source(title)
@@ -109,16 +139,16 @@ class WordParser:
                     continue
                 source_key = "unknown_" + normalize_canonical(title)
 
-            content_el = None
-            for selector in ("article", "div.boxBd", "div.boxBdNop"):
-                content_el = lun.select_one(selector)
-                if content_el:
-                    break
-            if content_el is None:
-                continue
-
-            content_text = content_el.get_text("\n", strip=True)
+            content_el = self._first_match(lun, _CONTENT_SELECTORS)
+            content_text = content_el.get_text("\n", strip=True) if content_el else ""
             if not content_text:
+                # A titled section that looks like a dictionary entry but
+                # yields nothing is a selector-drift signal (MED-08).
+                if lun.select_one("div.boxHd, h2"):
+                    log.warning(
+                        f"No extractable content for section {title!r}; "
+                        "selectors may have drifted"
+                    )
                 continue
 
             sections.append(
