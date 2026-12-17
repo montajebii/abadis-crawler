@@ -1,11 +1,24 @@
-"""Daily check: new dictionaries + sentinel fingerprint changes."""
+"""Daily check: new dictionaries + sentinel fingerprint changes.
+
+Exit contract: 0 = clean run, 2 = detected updates (dictionary add/remove),
+3 = any fetch/parse error (error takes precedence over updates). Consumed by
+.github/workflows/check-updates.yml; the workflow change ships in Sub-Agent D.
+
+Detection scope (G-04): "detected_updates" is DETECTED only from dictionary
+add/remove vs config/dictionaries.json. Sentinel page fingerprints are
+RECORDED observationally - per-page hashes/counters land in report["samples"]
+for later diffing elsewhere; this script does not diff them itself.
+"""
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+import tempfile
 import urllib.request
 from pathlib import Path
+from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -22,6 +35,29 @@ def fetch(url: str, timeout: int = 20) -> str:
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read().decode("utf-8", errors="replace")
 
+
+
+def _atomic_write_json(path: Path, data: dict) -> bool:
+    """Write JSON atomically: tmpfile in the target directory, fsync, replace.
+
+    Same pattern as metrics._atomic_write_json [MED-13]; keeps a crash from
+    destroying the previous report. Returns True on success.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        dir=path.parent, prefix=path.name + ".tmp-", suffix=".json"
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+    return True
 
 def main() -> int:
     ap = argparse.ArgumentParser()
@@ -57,18 +93,20 @@ def main() -> int:
         report["dictionaries"]["error"] = str(e)
 
     # ── 2) Sentinel fingerprints for a few (dict, letter) ─────
+    # TODO(detection-scope): fingerprints are recorded only; diffing them against
+    # saved baselines to detect changes is out of scope here (G-04).
     base = f"https://abadis.ir/{args.sample_dict}/"
     for letter in args.sample_letters:
         try:
-            # page 1 to learn max_pages
-            html1 = fetch(f"{base}?ch={letter}")
+            # page 1 to learn max_pages (HIGH-01: percent-encode the Persian letter)
+            html1 = fetch(f"{base}?ch={quote(letter, safe='')}")
             _, max_pages = parse_word_list_page(html1)
             pages = sentinel_pages(max_pages)
             for page in pages:
                 if page == 1:
                     html = html1
                 else:
-                    html = fetch(f"{base}?ch={letter}&pn={page}")
+                    html = fetch(f"{base}?ch={quote(letter, safe='')}&pn={page}")
                 fp = compute_fingerprint(html)
                 report["samples"].append({
                     "dict": args.sample_dict,
@@ -84,14 +122,18 @@ def main() -> int:
                 "error": str(e),
             })
 
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(
-        json.dumps(report, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    _atomic_write_json(args.out, report)
     print(f"Wrote {args.out}")
     print(json.dumps(report, ensure_ascii=False, indent=2))
-    return 0 if not report["detected_updates"] else 2
+    # HIGH-02 exit contract: error beats detected-updates beats clean.
+    had_error = "error" in report["dictionaries"] or any(
+        "error" in s for s in report["samples"]
+    )
+    if had_error:
+        return 3
+    if report["detected_updates"]:
+        return 2
+    return 0
 
 
 if __name__ == "__main__":

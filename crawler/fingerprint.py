@@ -29,12 +29,13 @@ def compute_fingerprint(html: str) -> Fingerprint:
             words.append(normalize_canonical(slug))
     if not words:
         return Fingerprint("", 0, None, None)
-    payload = "\n".join(sorted(words)).encode("utf-8")
+    ordered = sorted(words)
+    payload = "\n".join(ordered).encode("utf-8")
     return Fingerprint(
         word_list_hash=hashlib.sha256(payload).hexdigest(),
         word_count=len(words),
-        first_word=words[0],
-        last_word=words[-1],
+        first_word=ordered[0],
+        last_word=ordered[-1],
     )
 
 

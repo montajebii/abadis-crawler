@@ -1,6 +1,7 @@
 """SQLite helpers: connection, schema init, transactions, CRUD."""
 from __future__ import annotations
 
+import contextvars
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -25,28 +26,73 @@ def init_schema(conn: sqlite3.Connection, schema_path: Path) -> None:
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
-    """Idempotent schema migrations for existing DBs."""
-    migrations = [
-        # 2026-11-02: track "0-word suspicion" per page so a transient
-        # block (empty 200 OK with no title) isn't mistaken for end-of-letter
-        "ALTER TABLE crawl_pages ADD COLUMN empty_retries INTEGER NOT NULL DEFAULT 0",
-    ]
-    for sql in migrations:
-        try:
-            conn.execute(sql)
-        except sqlite3.OperationalError:
-            pass  # column already exists
+    """Idempotent schema migrations for existing DBs.
+
+    db/schema.sql is the source of truth for fresh databases; this migration
+    only upgrades pre-existing databases whose crawl_pages table predates a
+    schema change. 2026-11-02: empty_retries tracks "0-word suspicion" per
+    page so a transient block (empty 200 OK with no title) isn't mistaken for
+    end-of-letter.
+    """
+    existing = {row[1] for row in conn.execute("PRAGMA table_info(crawl_pages)")}
+    if "empty_retries" not in existing:
+        conn.execute(
+            "ALTER TABLE crawl_pages ADD COLUMN "
+            "empty_retries INTEGER NOT NULL DEFAULT 0"
+        )
+
+
+# Nesting depth per connection, tracked per execution context (a plain
+# WeakKeyDictionary is impossible: sqlite3.Connection does not support
+# weak references, and C-level attribute assignment is rejected too).
+_TX_DEPTH: contextvars.ContextVar[dict[int, int] | None] = (
+    contextvars.ContextVar("abadis_tx_depth", default=None)
+)
+
+
+def _tx_depths() -> dict[int, int]:
+    depths = _TX_DEPTH.get()
+    if depths is None:
+        depths = {}
+        _TX_DEPTH.set(depths)
+    return depths
 
 
 @contextmanager
 def transaction(conn: sqlite3.Connection):
-    conn.execute("BEGIN IMMEDIATE")
+    """Reentrant transaction context.
+
+    Depth 1 (outermost) opens ``BEGIN IMMEDIATE`` and ends with
+    ``COMMIT``/``ROLLBACK``; deeper nesting opens ``SAVEPOINT sp_<depth>`` and
+    ends with ``RELEASE`` (success) or ``ROLLBACK TO`` + ``RELEASE`` (failure,
+    which re-raises so the enclosing scope can decide to continue or roll back).
+    Rollback-on-raise semantics are preserved at every level.
+    """
+    depth = _tx_depths().get(id(conn), 0)
+    if depth == 0:
+        conn.execute("BEGIN IMMEDIATE")
+    else:
+        conn.execute(f"SAVEPOINT sp_{depth + 1}")
+    _tx_depths()[id(conn)] = depth + 1
     try:
         yield
-        conn.execute("COMMIT")
     except Exception:
-        conn.execute("ROLLBACK")
+        if depth == 0:
+            conn.execute("ROLLBACK")
+        else:
+            conn.execute(f"ROLLBACK TO sp_{depth + 1}")
+            conn.execute(f"RELEASE sp_{depth + 1}")
+        _tx_depths()[id(conn)] = depth
         raise
+    if depth == 0:
+        conn.execute("COMMIT")
+    else:
+        conn.execute(f"RELEASE sp_{depth + 1}")
+    depths = _tx_depths()
+    if depth == 0:
+        depths.pop(id(conn), None)
+    else:
+        depths[id(conn)] = depth
 
 
 def ensure_dictionary(

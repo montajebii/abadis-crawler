@@ -35,6 +35,8 @@ GitHub Actions به‌طور خودکار دیتابیس را می‌سازد و
     ./scripts/termux/run.sh 100
     ./scripts/termux/submit.sh
 
+> هشدار: اسکریپت قدیمی `push-data.sh` حذف شده است؛ برای ارسال داده از `scripts/termux/submit.sh` استفاده کنید که تغییرات را با Pull Request ثبت می‌کند.
+
 راهنمای کامل: `docs/SETUP_TERMUX.md`
 
 ## مستندات

@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sqlite3
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -52,6 +54,23 @@ def print_report(report: dict) -> None:
         print(f"  {src}: {cnt}")
 
 
+def _atomic_write_json(path: Path, data: dict) -> None:
+    """Write JSON atomically: tmp file in the target dir, fsync, then os.replace (MED-13)."""
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(path.parent), prefix=path.name + ".", suffix=".tmp"
+    )
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():  # success already moved tmp; unlink only on failure
+            tmp.unlink()
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--db", type=Path, default=Path("abadis.db"))
@@ -68,10 +87,7 @@ def main() -> int:
 
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
-        args.json.write_text(
-            json.dumps(report, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        _atomic_write_json(args.json, report)
         print(f"\nWrote {args.json}")
 
     return 0

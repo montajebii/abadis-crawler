@@ -18,8 +18,17 @@ def extract_word_slug(href: str) -> Optional[str]:
     if not href:
         return None
     parsed = urlparse(href)
+    # Host gate: relative URLs stay, abadis.ir (and its subdomains) stay,
+    # every other host is rejected no matter what the path looks like.
+    if parsed.netloc:
+        host = parsed.netloc.lower().removeprefix("www.")
+        if host != "abadis.ir" and not host.endswith(".abadis.ir"):
+            return None
     path = parsed.path or href
     parts = [p for p in path.strip("/").split("/") if p]
+    # A trailing pure-numeric segment is a page/sense index, not the word.
+    while parts and parts[-1].isdecimal():
+        parts.pop()
     if len(parts) < 2:
         return None
     return unquote(parts[-1])
@@ -37,7 +46,8 @@ def parse_word_list_page(html: str) -> tuple[list[str], int]:
     max_page = 1
     for a in soup.select("div.paging a"):
         txt = a.get_text(strip=True)
-        if txt.isdigit():
+        # isdecimal, not isdigit: '²'.isdigit() is True but int('²') raises
+        if txt.isdecimal():
             max_page = max(max_page, int(txt))
     return word_hrefs, max_page
 

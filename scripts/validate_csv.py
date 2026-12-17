@@ -1,4 +1,10 @@
-"""Validate a single CSV file against the expected schema."""
+"""Validate CSV file(s) against the expected schema.
+
+By default each file is validated independently (schema, allowed source
+keys, in-file duplicate keys). With --cross-file, after every file passes
+its own checks, a cumulative scan reports (word_canonical, source_key)
+duplicates that span different files.
+"""
 from __future__ import annotations
 
 import argparse
@@ -38,7 +44,7 @@ def validate(path: Path, strict: bool = True) -> tuple[bool, list[str]]:
     if not path.exists():
         return False, [f"File not found: {path}"]
 
-    with open(path, "r", encoding="utf-8", newline="") as f:
+    with open(path, "r", encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f)
         if not reader.fieldnames:
             return False, ["Empty CSV or no header"]
@@ -66,30 +72,101 @@ def validate(path: Path, strict: bool = True) -> tuple[bool, list[str]]:
                 errors.append(f"Line {i}: duplicate key {key}")
             seen.add(key)
 
-        if row_count == 0:
-            errors.append("CSV has no data rows")
+        # Header-only files are legitimate after dedup [HIGH-03]: the
+        # cleanup contract keeps every file (even if all its rows were
+        # duplicates), so a zero-data-row file must not fail validation.
 
     return len(errors) == 0, errors
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("csv_path", type=Path)
-    ap.add_argument("--no-strict", action="store_true",
-                    help="Allow unknown source_key values")
-    args = ap.parse_args()
-
-    ok, errors = validate(args.csv_path, strict=not args.no_strict)
+def _print_file_result(path: Path, ok: bool, errors: list[str]) -> bool:
+    """Print one file's per-file validation result; True if it failed."""
     if ok:
-        print(f"OK: {args.csv_path}")
-        return 0
-
-    print(f"FAIL: {args.csv_path}")
+        print(f"OK: {path}")
+        return False
+    print(f"FAIL: {path}")
     for e in errors[:20]:
         print(f"  - {e}")
     if len(errors) > 20:
         print(f"  ... and {len(errors) - 20} more")
+    return True
+
+
+def _run_per_file(paths: list[Path], strict: bool) -> int:
+    failed = False
+    for path in paths:
+        ok, errors = validate(path, strict=strict)
+        failed = _print_file_result(path, ok, errors) or failed
+    return 1 if failed else 0
+
+
+def _run_cross_file(paths: list[Path], strict: bool) -> int:
+    # Per-file validation first: rows from a file that fails its own checks
+    # (bad schema, in-file duplicates) carry no trustworthy keys, so the
+    # cross-file scan only runs once every file is individually clean.
+    failed = False
+    for path in paths:
+        ok, errors = validate(path, strict=strict)
+        failed = _print_file_result(path, ok, errors) or failed
+    if failed:
+        return 1
+
+    # first_seen maps key -> (file argument index, path, line) of its first
+    # occurrence; a later occurrence in a different file argument is a
+    # cross-file duplicate.
+    first_seen: dict[tuple[str, str], tuple[int, Path, int]] = {}
+    dups: list[str] = []
+    for file_index, path in enumerate(paths):
+        with open(path, "r", encoding="utf-8-sig", newline="") as f:
+            reader = csv.DictReader(f)
+            for line, row in enumerate(reader, start=2):
+                canon = (row.get("word_canonical") or "").strip()
+                source = (row.get("source_key") or "").strip()
+                if not canon or not source:
+                    continue
+                key = (canon, source)
+                if key in first_seen:
+                    first_index, first_path, first_line = first_seen[key]
+                    if first_index != file_index:
+                        dups.append(
+                            f"Cross-file duplicate key {key}: "
+                            f"{first_path}:{first_line} and {path}:{line}"
+                        )
+                else:
+                    first_seen[key] = (file_index, path, line)
+
+    if not dups:
+        print(f"OK: no cross-file duplicates across {len(paths)} file(s)")
+        return 0
+
+    print(f"FAIL: {len(dups)} cross-file duplicate(s) across {len(paths)} file(s)")
+    for e in dups[:20]:
+        print(f"  - {e}")
+    if len(dups) > 20:
+        print(f"  ... and {len(dups) - 20} more")
     return 1
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(
+        description="Validate CSV file(s) against the expected schema."
+    )
+    ap.add_argument("csv_paths", type=Path, nargs="+", metavar="csv_path",
+                    help="CSV file(s) to validate")
+    ap.add_argument("--cross-file", action="store_true",
+                    help="After per-file validation succeeds, also report "
+                         "(word_canonical, source_key) duplicates spanning "
+                         "different files")
+    ap.add_argument("--strict", action="store_true",
+                    help="No-op: strict validation is already the default; "
+                         "this flag exists only for command compatibility")
+    ap.add_argument("--no-strict", action="store_true",
+                    help="Allow unknown source_key values")
+    args = ap.parse_args()
+
+    if args.cross_file:
+        return _run_cross_file(args.csv_paths, strict=not args.no_strict)
+    return _run_per_file(args.csv_paths, strict=not args.no_strict)
 
 
 if __name__ == "__main__":

@@ -41,7 +41,15 @@ if [ -z "${DEVICE_ID:-}" ] && [ -f .env ]; then
 fi
 BRANCH="data/$(date -u +%Y%m%d-%H%M%S)-${DEVICE_ID:0:8}"
 
-git checkout -b "$BRANCH"
+# Snapshot the staged CSV paths, then rebuild the same staged set on a fresh
+# branch cut from origin/main, so repeated submissions never stack commits.
+STAGED_FILES="$(git diff --cached --name-only)"
+git fetch origin main
+git reset -q
+git checkout -b "$BRANCH" origin/main
+printf '%s\n' "$STAGED_FILES" | while IFS= read -r f; do
+  git add -- "$f"
+done
 git commit -m "data: batch from ${DEVICE_ID:0:8} at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 # Push to user's fork (create it if needed)

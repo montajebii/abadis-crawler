@@ -92,8 +92,16 @@ class AIMDController:
                 f"Consecutive 429s: {self.consecutive_429} > "
                 f"{self.config.max_consecutive_429}"
             )
-        idx = min(self.consecutive_429 - 1, len(self.config.backoff_schedule_seconds) - 1)
-        sleep_for = self.config.backoff_schedule_seconds[idx]
+        schedule = self.config.backoff_schedule_seconds
+        if not schedule:
+            # No backoff schedule configured: nothing to sleep for, the
+            # caller must stop instead of indexing schedule[-1] (IndexError).
+            raise BackoffExhausted(
+                f"429 with empty backoff_schedule_seconds "
+                f"(consecutive 429s: {self.consecutive_429})"
+            )
+        idx = min(self.consecutive_429 - 1, len(schedule) - 1)
+        sleep_for = schedule[idx]
         self._increase_delay()
         return sleep_for
 

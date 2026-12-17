@@ -33,7 +33,14 @@
 - `dictionaries` — لیست دیکشنری‌ها، یکتا با `slug`
 - `words` — واژه‌ها، یکتا با `canonical`
 - `definitions` — بخش‌های معنایی، یکتا با `(word_id, source_key)`
-- `crawl_pages` — وضعیت صفحات فهرست (فقط محلی)
+- `crawl_pages` — وضعیت صفحات فهرست (فقط محلی)؛ شامل ستون
+  `empty_retries` (شمارنده‌ی تلاش‌های بی‌نتیجه برای هر صفحه؛ با
+  `empty_retries=0` برای صفحات BLOCKED صفر می‌شود)
+- `crawl_fingerprints` — اثر انگشت صفحات نمونه‌ی هر (دیکشنری، حرف، صفحه)،
+  شامل `word_list_hash`، `word_count`، `first_word`، `last_word` و
+  `captured_at`؛ یکتا با `(dictionary_slug, letter, sample_page)`. در `crawler/fingerprint.py`
+  ذخیره و بازیابی می‌شود و مبنای تشخیص تغییرات بالادست حین خزش است
+  (مقایسه‌ی اثرانگشت تازه با مقدار ذخیره‌شده؛ `crawler/scheduler.py`).
 - `word_queue` — صف واژه‌ها (فقط محلی)
 - `crawl_metrics` — متریک‌ها
 

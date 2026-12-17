@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS crawl_pages (
     words_found      INTEGER DEFAULT 0,
     last_error       TEXT,
     updated_at       TEXT NOT NULL DEFAULT (datetime('now')),
+    empty_retries    INTEGER NOT NULL DEFAULT 0,
     UNIQUE(dictionary_slug, letter, page_number)
 );
 
@@ -91,5 +92,5 @@ CREATE TABLE IF NOT EXISTS crawl_fingerprints (
     UNIQUE(dictionary_slug, letter, sample_page)
 );
 
--- ── برای migration: در db.py مقداردهی می‌شود ────────────
--- empty_retries INTEGER NOT NULL DEFAULT 0
+-- TODO(LOW-03): tighten NOT NULL + CHECK constraints (maintainer decision
+-- required; migration risk documented in AUDIT_REPORT.md)

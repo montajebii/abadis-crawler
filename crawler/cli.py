@@ -7,7 +7,7 @@ import asyncio
 import sys
 
 from crawler.config import Settings
-from crawler.db import connect, init_schema
+from crawler.db import connect, init_schema, transaction
 from crawler.exporter import export_csv
 from crawler.fetcher import Fetcher
 from crawler.logger import setup_logger
@@ -19,16 +19,34 @@ from crawler.useragent import UserAgentRotator
 
 STATE_FILE_NAME = "device_state.json"
 
+# Test seam: when set, the real browser Fetcher / parser / state / connection
+# are bypassed so tests can drive _run() fully in-process with fakes.
+_FETCHER_OVERRIDE = None
+_PARSER_OVERRIDE = None
+_STATE_OVERRIDE = None
+_CONN_OVERRIDE = None
 
-async def _run(settings: Settings, args: argparse.Namespace) -> int:
+
+async def _run(
+    settings: Settings,
+    args: argparse.Namespace,
+    *,
+    fetcher=None,
+    parser=None,
+    state=None,
+    conn=None,
+) -> int:
     log = setup_logger("cli", log_dir=settings.project_root / "logs",
                        debug=settings.debug)
     log.info(f"Project root: {settings.project_root}")
     log.info(f"Local DB: {settings.local_db_path}")
     log.info(f"Output CSV: {settings.output_csv}")
 
-    conn = connect(settings.local_db_path)
-    init_schema(conn, settings.schema_path)
+    if conn is None:
+        conn = _CONN_OVERRIDE
+    if conn is None:
+        conn = connect(settings.local_db_path)
+        init_schema(conn, settings.schema_path)
 
     if args.rescan:
         slug, letter = args.rescan
@@ -44,11 +62,14 @@ async def _run(settings: Settings, args: argparse.Namespace) -> int:
         log.info(f"Cleared crawl_pages and crawl_fingerprints for {slug}/{letter}")
 
     state_path = settings.project_root / STATE_FILE_NAME
-    state = load_or_create_state(
-        state_path,
-        device_id=args.device_id or settings.device_id,
-        shard_count=args.shard_count or settings.shard_count,
-    )
+    if state is None:
+        state = _STATE_OVERRIDE
+    if state is None:
+        state = load_or_create_state(
+            state_path,
+            device_id=args.device_id or settings.device_id,
+            shard_count=args.shard_count or settings.shard_count,
+        )
     if args.shard_index is not None:
         state.shard_index = args.shard_index
     log.info(
@@ -75,7 +96,10 @@ async def _run(settings: Settings, args: argparse.Namespace) -> int:
         "block_resources", ["image", "media", "font", "stylesheet"]
     )
 
-    parser = WordParser(settings.source_mapping_path)
+    if parser is None:
+        parser = _PARSER_OVERRIDE
+    if parser is None:
+        parser = WordParser(settings.source_mapping_path)
     max_words = args.max_words or settings.max_words_per_run
     log.info(f"Budget: max_words={max_words}")
 
@@ -97,9 +121,20 @@ async def _run(settings: Settings, args: argparse.Namespace) -> int:
 
     exit_code = 0
     try:
-        async with Fetcher(
-            throttle, ua, blocked, block_types, headless=args.headless
-        ) as fetcher:
+        if fetcher is None:
+            fetcher = _FETCHER_OVERRIDE
+        if fetcher is None:
+            async with Fetcher(
+                throttle, ua, blocked, block_types, headless=args.headless
+            ) as fetcher:
+                await run_crawl(
+                    settings, fetcher, parser, conn, state, max_words,
+                    restrict_dicts=args.dict,
+                    restrict_letters=args.letters,
+                    progress=progress,
+                    force_top_up=args.force_top_up,
+                )
+        else:
             await run_crawl(
                 settings, fetcher, parser, conn, state, max_words,
                 restrict_dicts=args.dict,

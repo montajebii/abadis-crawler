@@ -4,13 +4,22 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
-PROJECT_ROOT="$(pwd)"
+
+# The cron entry appends to logs/cron.log and the shell sets up that
+# redirect before run.sh runs, so the directory must exist at install time.
+mkdir -p logs
 
 echo "==> Installing system packages"
 pkg update -y
 pkg install -y python nodejs git x11-repo termux-api cronie termux-exec
 pkg install -y chromium
 termux-wake-lock || true
+
+echo "==> Checking flock availability (used by run.sh single-instance guard)"
+if ! command -v flock >/dev/null 2>&1; then
+  pkg install -y util-linux \
+    || echo "WARN: flock still unavailable; run.sh will fail with 'flock: command not found' until util-linux is installed." >&2
+fi
 
 echo "==> Enabling storage access"
 if [ ! -d "$HOME/storage" ]; then

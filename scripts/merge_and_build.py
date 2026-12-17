@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -34,11 +35,37 @@ def init_db(db_path: Path) -> sqlite3.Connection:
     return conn
 
 
+_FILENAME_TS_RE = re.compile(r"_(\d{8})_(\d{6})\.csv$")
+
+
+def newest_input_timestamp(raw_dir: Path) -> str:
+    """Deterministic build timestamp (MED-20, maintainer option (b)).
+
+    Derived from the newest ``<hash>_<YYYYMMDD>_<HHMMSS>.csv`` input
+    filename — stable across fresh clones/checkouts (unlike mtime, option
+    (a)), so two builds from the same inputs produce byte-identical
+    databases. Falls back to the epoch string when no filename carries a
+    timestamp (e.g. ad-hoc test inputs).
+    """
+    stamps: list[tuple[str, str]] = []
+    for csv_path in raw_dir.glob("*.csv"):
+        match = _FILENAME_TS_RE.search(csv_path.name)
+        if match:
+            stamps.append((match.group(1), match.group(2)))
+    if not stamps:
+        return "1970-01-01 00:00:00"
+    date_part, time_part = max(stamps)
+    return (
+        f"{date_part[0:4]}-{date_part[4:6]}-{date_part[6:8]} "
+        f"{time_part[0:2]}:{time_part[2:4]}:{time_part[4:6]}"
+    )
+
+
 def collect_rows(raw_dir: Path) -> list[dict]:
     rows: list[dict] = []
     for csv_path in sorted(raw_dir.glob("*.csv")):
         try:
-            with open(csv_path, "r", encoding="utf-8", newline="") as f:
+            with open(csv_path, "r", encoding="utf-8-sig", newline="") as f:
                 for r in csv.DictReader(f):
                     r["_src"] = csv_path.name
                     rows.append(r)
@@ -55,7 +82,20 @@ def _pick(rows: list[dict], field: str, required: bool) -> Optional[str]:
     return "" if required else None
 
 
-def merge_into_db(conn: sqlite3.Connection, rows: list[dict]) -> dict:
+def merge_into_db(
+    conn: sqlite3.Connection,
+    rows: list[dict],
+    build_ts: str | None = None,
+) -> dict:
+    """Merge collected rows into the database.
+
+    build_ts pins every timestamp column this function populates
+    (words.first_seen_at, definitions.fetched_at) to one deterministic
+    value; MED-20 requires INSERTs to never rely on schema datetime('now')
+    defaults.
+    """
+    if build_ts is None:
+        build_ts = "1970-01-01 00:00:00"
     stats = {
         "words_inserted": 0,
         "words_updated": 0,
@@ -80,9 +120,10 @@ def merge_into_db(conn: sqlite3.Connection, rows: list[dict]) -> dict:
 
             cur = conn.execute(
                 "INSERT OR IGNORE INTO words "
-                "(canonical, display_form, pronunciation, english_mean) "
-                "VALUES (?, ?, ?, ?)",
-                (canon, display, pron, eng),
+                "(canonical, display_form, pronunciation, english_mean, "
+                "first_seen_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (canon, display, pron, eng, build_ts),
             )
             if cur.rowcount > 0:
                 stats["words_inserted"] += 1
@@ -109,13 +150,15 @@ def merge_into_db(conn: sqlite3.Connection, rows: list[dict]) -> dict:
                     continue
                 cur = conn.execute(
                     "INSERT OR IGNORE INTO definitions "
-                    "(word_id, source_key, source_title, content_text) "
-                    "VALUES (?, ?, ?, ?)",
+                    "(word_id, source_key, source_title, content_text, "
+                    "fetched_at) "
+                    "VALUES (?, ?, ?, ?, ?)",
                     (
                         word_id,
                         source,
                         (r.get("source_title") or "").strip(),
                         (r.get("definition_text") or "").strip(),
+                        build_ts,
                     ),
                 )
                 if cur.rowcount > 0:
@@ -146,9 +189,16 @@ def main() -> int:
     rows = collect_rows(args.raw_dir)
     print(f"Collected {len(rows)} rows from {csv_count} CSV file(s)")
 
+    build_ts = newest_input_timestamp(args.raw_dir)
     conn = init_db(args.db)
     try:
-        stats = merge_into_db(conn, rows)
+        stats = merge_into_db(conn, rows, build_ts=build_ts)
+        # MED-20: compact the release DB and leave no WAL side files.
+        # VACUUM cannot run inside a transaction; merge_into_db has already
+        # committed by the time it returns.
+        conn.execute("PRAGMA journal_mode=DELETE")
+        conn.execute("VACUUM")
+        conn.execute("PRAGMA journal_mode=WAL")
     finally:
         conn.close()
 

@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import sqlite3
+import tempfile
 from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
@@ -44,6 +46,24 @@ def _is_not_found_page(html: str) -> bool:
         return False
     head = html[:3000]
     return "صفحه مورد نظر پیدا نشد" in head
+
+
+def _debug_dump(name: str, html: str, log) -> None:
+    """Write a debug HTML dump next to nothing by default.
+
+    Only writes when the DEBUG env var is truthy; the dump lands in a
+    fresh tempfile.mkdtemp(prefix="abadis-dbg-") directory instead of a
+    fixed /tmp path. Best-effort: never raises.
+    """
+    if os.environ.get("DEBUG", "").lower() not in ("1", "true", "yes"):
+        return
+    try:
+        dump_dir = Path(tempfile.mkdtemp(prefix="abadis-dbg-"))
+        dump_path = dump_dir / name
+        dump_path.write_text(html, encoding="utf-8")
+        log.info(f"debug dump saved: {dump_path}")
+    except Exception as e:
+        log.debug(f"debug dump failed for {name}: {e}")
 
 
 def _page_url(base_url: str, letter: str, page_number: int) -> str:
@@ -195,6 +215,13 @@ async def _top_up_queue(
                 + ("..." if len(letters) > 6 else "")
             )
 
+    if not letters:
+        log.warning(
+            "No letters to process (empty letters list / restriction); "
+            "skipping top-up."
+        )
+        return
+
     # ── Probe: a known-good page must return >0 words. ─────────
     # abadis sometimes serves a stripped 200 page without div.boxLi
     # when it soft-blocks the client. Detect this early.
@@ -208,15 +235,10 @@ async def _top_up_queue(
         except Exception:
             probe_hrefs = []
         if len(probe_hrefs) == 0:
-            try:
-                Path("/tmp").joinpath("probe_blocked.html").write_text(
-                    probe.html, encoding="utf-8"
-                )
-            except Exception:
-                pass
+            _debug_dump("probe_blocked.html", probe.html, log)
             log.error(
                 "SERVER APPEARS TO BE BLOCKING: probe page returned 0 words. "
-                "Saved to /tmp/probe_blocked.html. Stopping top-up for now."
+                "Dump saved (see debug dump path above). Stopping top-up for now."
             )
             return
         log.info(f"Probe OK: {len(probe_hrefs)} words on {probe_url}")
@@ -299,6 +321,11 @@ async def _top_up_queue(
                     log.warning(
                         f"list {slug}/{letter}: UPDATED: {cmp['changes']}"
                     )
+                if cmp["removed_pages"]:
+                    log.warning(
+                        f"list {slug}/{letter}: removed pages: "
+                        f"{cmp['removed_pages']}"
+                    )
 
             url = _page_url(base_url, letter, 1)
             result = await fetcher.fetch(url)  # no wait_selector
@@ -324,16 +351,11 @@ async def _top_up_queue(
                     f"(consecutive_empty={consecutive_empty})"
                 )
                 if consecutive_empty >= MAX_CONSECUTIVE_EMPTY:
-                    try:
-                        Path("/tmp").joinpath("list_blocked.html").write_text(
-                            result.html, encoding="utf-8"
-                        )
-                    except Exception:
-                        pass
+                    _debug_dump("list_blocked.html", result.html, log)
                     log.error(
                         f"Circuit breaker: {consecutive_empty} consecutive "
                         "empty list pages. Server likely soft-blocking. "
-                        "Stopping top-up. HTML saved to /tmp/list_blocked.html."
+                        "Stopping top-up (HTML dumped, see debug dump path above)."
                     )
                     return
                 continue
@@ -512,25 +534,20 @@ async def _fetch_and_store(
                 log.warning(
                     f"block detected for {canonical}, skipping remaining URLs"
                 )
-                try:
-                    from pathlib import Path as _P
-                    dbg = _P("/tmp") / f"blocked_{canonical.replace('/', '_')}.html"
-                    dbg.write_text(result.html, encoding="utf-8")
-                except Exception:
-                    pass
+                _debug_dump(
+                    f"blocked_{canonical.replace('/', '_')}.html",
+                    result.html, log,
+                )
                 break
             if _is_not_found_page(result.html):
                 # This URL genuinely 404'd — try next URL
                 last_error = f"NOT_FOUND at {url}"
                 continue
             last_error = f"parse None at {url}"
-            try:
-                from pathlib import Path as _P
-                dbg = _P("/tmp") / f"failed_{canonical.replace('/', '_')}.html"
-                dbg.write_text(result.html, encoding="utf-8")
-                log.info(f"parse None, saved HTML to {dbg}")
-            except Exception:
-                pass
+            _debug_dump(
+                f"failed_{canonical.replace('/', '_')}.html",
+                result.html, log,
+            )
             continue
 
         with transaction(conn):

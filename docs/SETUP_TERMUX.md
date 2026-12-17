@@ -84,8 +84,10 @@ then submit manually to keep the PR history clean.
 - On Wi-Fi, crawling is unlimited; on mobile data, keep `MAX_WORDS_PER_RUN`
   low (50–100) to save bandwidth. A typical word page is 30–80 KB
   after blocking images and CSS.
-- AIMD throttling keeps the request rate between 1 and 30 requests per
-  minute depending on server responses. No manual tuning is needed.
+- AIMD throttling adapts the delay between requests within a clamp of
+  1–30 s per request (hard limits `absolute_min_delay=1.0` and
+  `absolute_max_delay=30.0` in `crawler/throttle.py`), easing off on
+  successes and backing off on 429s. No manual tuning is needed.
 
 ## Troubleshooting
 

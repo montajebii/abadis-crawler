@@ -13,8 +13,11 @@ GitHub Actions همه‌ی CSVها را ادغام و به SQLite تبدیل م�
 استخراج بخش‌های معنایی، ذخیره‌ی وضعیت محلی برای ادامه‌ی کار پس از توقف.
 
 نکات کلیدی:
-- تقسیم کار بین دستگاه‌ها: هر دستگاه فقط حروفی را می‌گیرد که
-  `hash(DEVICE_ID) % len(letters) == letter_index`.
+- تقسیم کار بین دستگاه‌ها در دو مرحله (`crawler/state.py`):
+  1. `shard_index = int(sha256(device_id.encode('utf-8')).hexdigest(), 16) % max(shard_count, 1)`
+  2. حرف با `letter` به این دستگاه می‌رسد اگر
+     `int(sha256(letter.encode('utf-8')).hexdigest(), 16) % shard_count == shard_index`
+     (وقتی `shard_count <= 1` همه‌ی حرف‌ها پردازش می‌شوند).
 - AIMD: نرخ درخواست به‌صورت پویا با موفقیت‌های متوالی افزایش و با ۴۲۹ کاهش می‌یابد.
 - قبل از باز کردن هر واژه، چک می‌شود که قبلاً در `word_queue` با وضعیت
   `done` وجود ندارد.
@@ -25,7 +28,9 @@ GitHub Actions همه‌ی CSVها را ادغام و به SQLite تبدیل م�
 
 نکات کلیدی:
 - نام فایل: `data/raw/<device_id>_<YYYYMMDD_HHMMSS>.csv` — یکتا برای هر اجرا.
-- ورک‌فلوی `validate-pr.yml` هر PR را از نظر اسکیما بررسی می‌کند.
+- ورک‌فلوی `validate-pr.yml` فقط PRهای دارای تغییر در `data/raw/**`،
+  `scripts/**` یا `db/schema.sql` را از نظر اسکیما بررسی می‌کند
+  (به‌واسطه‌ی فیلتر `paths` در تریگر workflow).
 - چون هر دستگاه فایل جدا دارد، تعارض در سطح فایل رخ نمی‌دهد.
 
 ## لایه ۳ — ETL

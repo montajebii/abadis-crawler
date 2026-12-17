@@ -15,6 +15,9 @@ def setup_logger(
 ) -> logging.Logger:
     logger = logging.getLogger(name)
     if logger.handlers:
+        # Handlers are already configured; keep them, but still honour a
+        # changed debug flag (e.g. a later setup_logger(..., debug=True)).
+        logger.setLevel(logging.DEBUG if debug else logging.INFO)
         return logger
 
     logger.setLevel(logging.DEBUG if debug else logging.INFO)
