@@ -39,3 +39,6 @@ data/processed/*.csv
 data/processed/*.json
 data/processed/*.db
 device_state.json
+
+# Local audit artifacts (not source)
+repomix-output.xml
