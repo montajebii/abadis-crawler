@@ -10,7 +10,6 @@ from crawler.db import (
 )
 from crawler.exporter import CSV_COLUMNS, export_csv
 
-
 SCHEMA = Path(__file__).parent.parent / "db" / "schema.sql"
 
 

@@ -5,8 +5,8 @@ import asyncio
 import os
 import sqlite3
 import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Optional
 from urllib.parse import quote
 
 from crawler.db import (
@@ -19,10 +19,12 @@ from crawler.db import (
 )
 from crawler.discovery import extract_word_slug, parse_word_list_page
 from crawler.fingerprint import (
-    compute_fingerprint, load_fingerprints, save_fingerprints,
-    compare, newest_captured_at,
+    compare,
+    compute_fingerprint,
+    load_fingerprints,
+    newest_captured_at,
+    save_fingerprints,
 )
-from datetime import datetime, timezone, timedelta
 from crawler.logger import setup_logger
 from crawler.parser import WordParser, normalize_canonical
 from crawler.state import DeviceState, should_process_letter
@@ -62,7 +64,7 @@ def _debug_dump(name: str, html: str, log) -> None:
         dump_path = dump_dir / name
         dump_path.write_text(html, encoding="utf-8")
         log.info(f"debug dump saved: {dump_path}")
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - debug dump is best-effort
         log.debug(f"debug dump failed for {name}: {e}")
 
 
@@ -89,8 +91,8 @@ def _mark_page(
     pn: int,
     status: str,
     words_found: int = 0,
-    error: Optional[str] = None,
-    empty_retries: Optional[int] = None,
+    error: str | None = None,
+    empty_retries: int | None = None,
 ) -> None:
     if empty_retries is None:
         conn.execute(
@@ -116,7 +118,7 @@ def _mark_page(
         )
 
 
-def _insert_word_href(conn: sqlite3.Connection, href: str) -> Optional[int]:
+def _insert_word_href(conn: sqlite3.Connection, href: str) -> int | None:
     slug = extract_word_slug(href)
     if not slug:
         return None
@@ -138,8 +140,8 @@ def _count_pending(conn: sqlite3.Connection) -> int:
 
 
 def _pop_pending(
-    conn: sqlite3.Connection, exclude: Optional[set[int]] = None
-) -> Optional[sqlite3.Row]:
+    conn: sqlite3.Connection, exclude: set[int] | None = None
+) -> sqlite3.Row | None:
     exclude = exclude or set()
     rows = conn.execute(
         "SELECT q.id AS queue_id, q.word_id, q.attempts, "
@@ -203,7 +205,7 @@ async def _top_up_queue(
                     "WHERE q.status='done' GROUP BY l"
                 ).fetchall()
                 coverage = {r["l"]: r["c"] for r in rows}
-            except Exception:
+            except Exception:  # noqa: BLE001 - coverage stats are optional; empty on any DB error
                 coverage = {}
         if coverage:
             letters = sorted(letters, key=lambda l: coverage.get(l, 0))
@@ -232,7 +234,7 @@ async def _top_up_queue(
     else:
         try:
             probe_hrefs, _ = parse_word_list_page(probe.html)
-        except Exception:
+        except Exception:  # noqa: BLE001 - probe parse failure is treated as zero words
             probe_hrefs = []
         if len(probe_hrefs) == 0:
             _debug_dump("probe_blocked.html", probe.html, log)
@@ -296,7 +298,7 @@ async def _top_up_queue(
                                     f"list {slug}/{letter}: verified {age} ago, skipping"
                                 )
                             continue
-                    except Exception:
+                    except Exception:  # noqa: BLE001, S110 - skip-word verification is best-effort
                         pass
 
             stored_fps = load_fingerprints(conn, slug, letter)
@@ -396,7 +398,7 @@ async def _top_up_queue(
                     continue
                 try:
                     hrefs, _ = parse_word_list_page(result.html)
-                except Exception as e:
+                except Exception as e:  # noqa: BLE001 - a parse failure marks the page failed and continues
                     with transaction(conn):
                         _mark_page(conn, slug, letter, pn, "failed", 0, str(e))
                     pn += 1
@@ -478,7 +480,7 @@ async def _top_up_queue(
                         conn, slug, letter,
                         {p: fp_pages_seen[p] for p in keep},
                     )
-                except Exception as e:
+                except Exception as e:  # noqa: BLE001 - fingerprint save is best-effort
                     log.debug(f"fingerprint save failed: {e}")
 
 
@@ -512,10 +514,7 @@ async def _fetch_and_store(
 
     last_error: str = "unknown"
     for url in urls_to_try:
-        try:
-            result = await fetcher.fetch(url, wait_selector="div.boxMain")
-        except BackoffExhausted:
-            raise
+        result = await fetcher.fetch(url, wait_selector="div.boxMain")
 
         if result.error or not result.html:
             last_error = result.error or "no html"

@@ -22,10 +22,8 @@ from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from crawler.discovery import parse_footerlinks
+from crawler.discovery import parse_footerlinks, parse_word_list_page
 from crawler.fingerprint import compute_fingerprint, sentinel_pages
-from crawler.discovery import parse_word_list_page
-
 
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 
@@ -89,7 +87,7 @@ def main() -> int:
         report["dictionaries"]["removed"] = removed
         if added or removed:
             report["detected_updates"] = True
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - record any dictionary fetch/parse error in the report
         report["dictionaries"]["error"] = str(e)
 
     # ── 2) Sentinel fingerprints for a few (dict, letter) ─────
@@ -115,7 +113,7 @@ def main() -> int:
                     "hash": fp.word_list_hash,
                     "count": fp.word_count,
                 })
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - record any sentinel fetch/parse error in the report
             report["samples"].append({
                 "dict": args.sample_dict,
                 "letter": letter,

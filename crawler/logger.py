@@ -5,12 +5,11 @@ import logging
 import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Optional
 
 
 def setup_logger(
     name: str = "crawler",
-    log_dir: Optional[Path] = None,
+    log_dir: Path | None = None,
     debug: bool = False,
 ) -> logging.Logger:
     logger = logging.getLogger(name)

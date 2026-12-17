@@ -36,7 +36,7 @@ def main() -> int:
         cmd.append("--draft")
 
     print(f"Running: {' '.join(cmd)}")
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if result.returncode != 0:
         print(f"STDOUT:\n{result.stdout}", file=sys.stderr)
         print(f"STDERR:\n{result.stderr}", file=sys.stderr)

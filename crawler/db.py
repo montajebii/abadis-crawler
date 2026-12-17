@@ -5,7 +5,6 @@ import contextvars
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Optional
 
 
 def connect(db_path: Path) -> sqlite3.Connection:
@@ -99,7 +98,7 @@ def ensure_dictionary(
     conn: sqlite3.Connection,
     slug: str,
     base_url: str,
-    display_name: Optional[str] = None,
+    display_name: str | None = None,
 ) -> int:
     row = conn.execute(
         "SELECT id FROM dictionaries WHERE slug = ?", (slug,)
@@ -117,8 +116,8 @@ def get_or_create_word(
     conn: sqlite3.Connection,
     canonical: str,
     display_form: str,
-    pronunciation: Optional[str] = None,
-    english_mean: Optional[str] = None,
+    pronunciation: str | None = None,
+    english_mean: str | None = None,
 ) -> int:
     row = conn.execute(
         "SELECT id FROM words WHERE canonical = ?", (canonical,)
@@ -158,7 +157,7 @@ def mark_word(
     conn: sqlite3.Connection,
     word_id: int,
     status: str,
-    error: Optional[str] = None,
+    error: str | None = None,
 ) -> None:
     conn.execute(
         "INSERT INTO word_queue (word_id, status, last_error, updated_at) "

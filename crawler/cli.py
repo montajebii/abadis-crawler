@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 import argparse
-import json
 import asyncio
+import json
 import sys
 
 from crawler.config import Settings
@@ -108,10 +108,10 @@ async def _run(
     if args.progress_url:
         try:
             import urllib.request
-            with urllib.request.urlopen(args.progress_url, timeout=15) as r:
+            with urllib.request.urlopen(args.progress_url, timeout=15) as r:  # noqa: ASYNC210 - one-off fetch before the crawl loop; nothing else runs concurrently
                 progress = json.loads(r.read().decode("utf-8"))
             log.info(f"Fetched progress from {args.progress_url}")
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - report any URL failure and continue without progress
             log.warning(f"Could not fetch progress from URL: {e}")
 
     if args.dict:
@@ -158,7 +158,7 @@ async def _run(
         init_schema(conn2, settings.schema_path)
         export_csv(conn2, settings.output_csv)
         conn2.close()
-    except Exception:
+    except Exception:  # noqa: BLE001 - export failure is reported and mapped to exit code 3
         setup_logger("cli").exception("Export failed")
         exit_code = exit_code or 3
 

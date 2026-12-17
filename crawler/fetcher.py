@@ -11,7 +11,6 @@ import time
 from dataclasses import dataclass
 from datetime import timezone
 from email.utils import parsedate_to_datetime
-from typing import Optional
 
 from crawler.logger import setup_logger
 from crawler.throttle import AIMDController, BackoffExhausted, jittered
@@ -53,8 +52,8 @@ def parse_retry_after(value: str | None, now: float | None = None) -> float | No
 class FetchResult:
     url: str
     status: int
-    html: Optional[str]
-    error: Optional[str] = None
+    html: str | None
+    error: str | None = None
 
 
 class Fetcher:
@@ -62,8 +61,8 @@ class Fetcher:
         self,
         throttle: AIMDController,
         ua_rotator: UserAgentRotator,
-        blocked_domains: Optional[list[str]] = None,
-        block_resources: Optional[list[str]] = None,
+        blocked_domains: list[str] | None = None,
+        block_resources: list[str] | None = None,
         headless: bool = True,
         timeout_ms: int = 30000,
     ):
@@ -78,7 +77,7 @@ class Fetcher:
         self._context = None
         self._playwright = None
 
-    async def __aenter__(self) -> "Fetcher":
+    async def __aenter__(self) -> Fetcher:  # noqa: PYI034 - py310 target; typing.Self is 3.11+
         await self._start()
         return self
 
@@ -124,7 +123,7 @@ class Fetcher:
         if self._context is not None and new_ua != self.ua_rotator.current:
             try:
                 await self._context.set_extra_http_headers({"User-Agent": new_ua})
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - header update is best-effort
                 self.log.debug(f"UA header update failed: {e}")
 
     async def _stop(self) -> None:
@@ -132,15 +131,15 @@ class Fetcher:
             if closer is not None:
                 try:
                     await closer.close()
-                except Exception:
+                except Exception:  # noqa: BLE001, S110 - best-effort cleanup in __aexit__
                     pass
         if self._playwright is not None:
             try:
                 await self._playwright.stop()
-            except Exception:
+            except Exception:  # noqa: BLE001, S110 - best-effort cleanup in __aexit__
                 pass
 
-    async def fetch(self, url: str, wait_selector: Optional[str] = None) -> FetchResult:
+    async def fetch(self, url: str, wait_selector: str | None = None) -> FetchResult:
         """Fetch a URL with AIMD throttling, backoff on 429/503, and UA rotation."""
         await self.throttle.wait()
         await self._rotate_ua_if_needed()
@@ -206,7 +205,7 @@ class Fetcher:
             if status == 200 and wait_selector:
                 try:
                     await page.wait_for_selector(wait_selector, timeout=10000)
-                except Exception:
+                except Exception:  # noqa: BLE001 - selector wait is best-effort
                     self.log.debug(f"wait_for_selector timeout on {url}")
 
             html = await page.content()
@@ -214,7 +213,7 @@ class Fetcher:
             return FetchResult(url=url, status=status, html=html)
         except BackoffExhausted:
             raise
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - fetch boundary: any error becomes an error FetchResult
             self.log.error(f"Fetch error on {url}: {e}")
             return FetchResult(url=url, status=0, html=None, error=str(e))
         finally:

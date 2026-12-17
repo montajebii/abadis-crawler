@@ -1,13 +1,12 @@
 """Parse abadis list pages and footerlinks into structured data."""
 from __future__ import annotations
 
-from typing import Optional
 from urllib.parse import unquote, urlparse
 
 from bs4 import BeautifulSoup
 
 
-def extract_word_slug(href: str) -> Optional[str]:
+def extract_word_slug(href: str) -> str | None:
     """Extract the Persian word slug from a URL.
 
     Examples:

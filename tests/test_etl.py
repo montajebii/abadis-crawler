@@ -1,16 +1,12 @@
 """Tests for ETL scripts."""
 import csv
-import sqlite3
 import sys
 from pathlib import Path
 
-import pytest
-
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
-from merge_and_build import init_db, merge_into_db, collect_rows  # noqa: E402
-from validate_csv import validate  # noqa: E402
-
+from merge_and_build import collect_rows, init_db, merge_into_db
+from validate_csv import validate
 
 HEADER = [
     "word_canonical", "word_display", "word_pronunciation",

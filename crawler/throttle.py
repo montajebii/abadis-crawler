@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import random
 from dataclasses import dataclass, field
-from typing import Optional
 
 
 @dataclass
@@ -27,7 +26,7 @@ class AIMDConfig:
     max_consecutive_429: int = 3
 
     @classmethod
-    def from_dict(cls, data: dict) -> "AIMDConfig":
+    def from_dict(cls, data: dict) -> AIMDConfig:
         aimd = data.get("aimd", {}) if data else {}
         defaults = cls()
         return cls(
@@ -60,8 +59,8 @@ def jittered(seconds: float, factor: float = 0.1,
 
 
 class AIMDController:
-    def __init__(self, config: AIMDConfig, initial_min: Optional[float] = None,
-                 initial_max: Optional[float] = None):
+    def __init__(self, config: AIMDConfig, initial_min: float | None = None,
+                 initial_max: float | None = None):
         self.config = config
         self.min_delay = initial_min if initial_min is not None else config.initial_min_delay
         self.max_delay = initial_max if initial_max is not None else config.initial_max_delay
