@@ -47,6 +47,18 @@ class BackoffExhausted(Exception):
     """Raised when 429 has occurred too many times consecutively."""
 
 
+# Server Retry-After hints above this are treated as one hour: a hostile or
+# broken header must not stall a device forever.
+MAX_RETRY_AFTER_SECONDS = 3600.0
+
+
+def jittered(seconds: float, factor: float = 0.1,
+             rng: random.Random | None = None) -> float:
+    """Spread a sleep by ±factor so parallel devices don't retry in lockstep."""
+    r = rng or random
+    return seconds * (1.0 + r.uniform(-factor, factor))
+
+
 class AIMDController:
     def __init__(self, config: AIMDConfig, initial_min: Optional[float] = None,
                  initial_max: Optional[float] = None):
@@ -82,8 +94,13 @@ class AIMDController:
             self._decrease_delay()
             self.success_streak = 0
 
-    def on_rate_limited(self) -> int:
-        """Return seconds to sleep before next attempt. Raise if exhausted."""
+    def on_rate_limited(self, retry_after: float | None = None) -> float:
+        """Return seconds to sleep before next attempt. Raise if exhausted.
+
+        ``retry_after`` is the server's Retry-After hint in seconds, when
+        present: it is honored but never shortens our own backoff, and is
+        capped at MAX_RETRY_AFTER_SECONDS.
+        """
         self.total_requests += 1
         self.consecutive_429 += 1
         self.success_streak = 0
@@ -101,7 +118,13 @@ class AIMDController:
                 f"(consecutive 429s: {self.consecutive_429})"
             )
         idx = min(self.consecutive_429 - 1, len(schedule) - 1)
-        sleep_for = schedule[idx]
+        sleep_for = float(schedule[idx])
+        if retry_after is not None:
+            # Honor the server hint, but never be less polite than our own
+            # schedule and never trust it beyond one hour.
+            sleep_for = max(
+                sleep_for, min(max(retry_after, 0.0), MAX_RETRY_AFTER_SECONDS)
+            )
         self._increase_delay()
         return sleep_for
 
