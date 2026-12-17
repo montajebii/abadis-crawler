@@ -12,7 +12,6 @@ import re
 import sqlite3
 import sys
 from pathlib import Path
-from typing import Optional
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_PATH = PROJECT_ROOT / "db" / "schema.sql"
@@ -69,12 +68,12 @@ def collect_rows(raw_dir: Path) -> list[dict]:
                 for r in csv.DictReader(f):
                     r["_src"] = csv_path.name
                     rows.append(r)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - skip an unreadable CSV and keep merging the rest
             print(f"WARN: skip {csv_path.name}: {e}", file=sys.stderr)
     return rows
 
 
-def _pick(rows: list[dict], field: str, required: bool) -> Optional[str]:
+def _pick(rows: list[dict], field: str, required: bool) -> str | None:
     for r in rows:
         v = (r.get(field) or "").strip()
         if v:

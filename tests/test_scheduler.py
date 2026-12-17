@@ -9,7 +9,6 @@ from crawler.scheduler import (
     _pop_pending,
 )
 
-
 SCHEMA = Path(__file__).parent.parent / "db" / "schema.sql"
 
 

@@ -4,7 +4,6 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 from dataclasses import dataclass
-from typing import Optional
 
 from crawler.db import transaction
 from crawler.discovery import extract_word_slug, parse_word_list_page
@@ -15,8 +14,8 @@ from crawler.parser import normalize_canonical
 class Fingerprint:
     word_list_hash: str
     word_count: int
-    first_word: Optional[str]
-    last_word: Optional[str]
+    first_word: str | None
+    last_word: str | None
 
 
 def compute_fingerprint(html: str) -> Fingerprint:
@@ -89,7 +88,7 @@ def save_fingerprints(
 
 def newest_captured_at(
     conn: sqlite3.Connection, slug: str, letter: str,
-) -> Optional[str]:
+) -> str | None:
     row = conn.execute(
         "SELECT MAX(captured_at) AS ts FROM crawl_fingerprints "
         "WHERE dictionary_slug=? AND letter=?",

@@ -9,7 +9,6 @@ def test_returns_ua_from_pool():
 
 def test_rotates_after_n_requests():
     r = UserAgentRotator(rotate_min=2, rotate_max=2)
-    first = r.current
     # Exhaust the counter
     for _ in range(2):
         r.get()

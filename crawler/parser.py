@@ -5,7 +5,6 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
 
 from bs4 import BeautifulSoup
 
@@ -48,8 +47,8 @@ class ParsedSection:
 class ParsedWord:
     display_form: str
     canonical: str
-    pronunciation: Optional[str]
-    english_mean: Optional[str]
+    pronunciation: str | None
+    english_mean: str | None
     sections: list[ParsedSection] = field(default_factory=list)
 
 
@@ -60,7 +59,7 @@ class WordParser:
         self._mapping: dict[str, str] = data.get("mappings", {})
         self._excluded: set[str] = set(data.get("excluded_titles", []))
 
-    def _map_source(self, title: str) -> Optional[str]:
+    def _map_source(self, title: str) -> str | None:
         if title in self._excluded:
             return None
         if title in self._mapping:
@@ -83,7 +82,7 @@ class WordParser:
         self,
         html: str,
         skip_unknown_sources: bool = True,
-    ) -> Optional[ParsedWord]:
+    ) -> ParsedWord | None:
         soup = BeautifulSoup(html, "lxml")
 
         box_main = self._first_match(soup, _MAIN_SELECTORS)
@@ -98,7 +97,7 @@ class WordParser:
             return None
         canonical = normalize_canonical(display_form)
 
-        pronunciation: Optional[str] = None
+        pronunciation: str | None = None
         pron_el = box_wrd.find("div", class_="boxLtr") or box_main.find(
             "div", class_="boxLtr"
         )
@@ -107,7 +106,7 @@ class WordParser:
             if txt:
                 pronunciation = txt
 
-        english_mean: Optional[str] = None
+        english_mean: str | None = None
         eng_box = box_main.find("div", class_="boxEnMean") or soup.find(
             "div", class_="boxEnMean"
         )

@@ -10,7 +10,6 @@ import time
 import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Optional
 
 logger = logging.getLogger("abadis.crawler.state")
 
@@ -31,7 +30,7 @@ class DeviceState:
         return asdict(self)
 
     @classmethod
-    def from_dict(cls, data: dict) -> "DeviceState":
+    def from_dict(cls, data: dict) -> DeviceState:
         return cls(**{k: data[k] for k in cls.__dataclass_fields__ if k in data})
 
 
@@ -42,7 +41,7 @@ def _shard_index(device_id: str, shard_count: int) -> int:
 
 def load_or_create_state(
     state_path: Path,
-    device_id: Optional[str] = None,
+    device_id: str | None = None,
     shard_count: int = 1,
 ) -> DeviceState:
     if state_path.exists():
