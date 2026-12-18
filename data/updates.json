@@ -48,17 +48,51 @@
     {
       "dict": "dehkhoda",
       "letter": "ا",
-      "error": "'ascii' codec can't encode character '\\u0627' in position 18: ordinal not in range(128)"
+      "page": 1,
+      "hash": "593315dca311d08acba3c44c94d048d48cf821091e7fe1ba82596193d1223ad2",
+      "count": 50
+    },
+    {
+      "dict": "dehkhoda",
+      "letter": "ا",
+      "page": 5,
+      "hash": "eab0aa5b9c714d9af13a58392cc3a03523d65ae88abf08af2a14e8fb7bac7e1a",
+      "count": 50
+    },
+    {
+      "dict": "dehkhoda",
+      "letter": "ا",
+      "page": 10,
+      "hash": "01261548e181109b108785a6a26d3939d6cf8dae9d1f063eb20222d19d36f37b",
+      "count": 50
     },
     {
       "dict": "dehkhoda",
       "letter": "ر",
-      "error": "'ascii' codec can't encode character '\\u0631' in position 18: ordinal not in range(128)"
+      "page": 1,
+      "hash": "ecf2d3a235a9bcde53d94c2880deb68245db6bf0f80399471395ea689c5b552a",
+      "count": 50
+    },
+    {
+      "dict": "dehkhoda",
+      "letter": "ر",
+      "page": 5,
+      "hash": "3964adb70f148a784b3c6c06c22e00724235a37e92b7be47f2341ac6ce4157dc",
+      "count": 50
+    },
+    {
+      "dict": "dehkhoda",
+      "letter": "ر",
+      "page": 10,
+      "hash": "3aa2d66a2b61eb5bf65a3a80f5c07fb2f5e4ca2e94cb392c7c57794c6de66d00",
+      "count": 50
     },
     {
       "dict": "dehkhoda",
       "letter": "ک",
-      "error": "'ascii' codec can't encode character '\\u06a9' in position 18: ordinal not in range(128)"
+      "page": 1,
+      "hash": "",
+      "count": 0
     }
   ],
   "detected_updates": true
